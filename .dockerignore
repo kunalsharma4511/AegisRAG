@@ -1,0 +1,14 @@
+**/node_modules
+**/.next
+**/__pycache__
+**/*.pyc
+**/venv*
+.git
+backend/.env
+backend/data
+backend/tests
+frontend/.env*
+sample-docs
+sampleDocs
+secrets
+**/*service-account*.json

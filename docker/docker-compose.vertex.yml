@@ -1,0 +1,9 @@
+# Opt-in override that gives the API the Vertex AI service-account key. Use it like this (from this folder):
+#   docker compose -f docker-compose.yml -f docker-compose.vertex.yml up -d
+# Put the key at <project root>/secrets/gcp-service-account.json (outside backend/ and frontend/).
+services:
+  api:
+    volumes:
+      - ../secrets/gcp-service-account.json:/run/secrets/gcp-service-account.json:ro
+    environment:
+      VERTEX_CREDENTIALS_FILE: /run/secrets/gcp-service-account.json

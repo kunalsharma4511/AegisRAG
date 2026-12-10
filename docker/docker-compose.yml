@@ -1,0 +1,117 @@
+# Run from this folder:   docker compose up --build
+# Needs ../backend/.env (copy backend/.env.example). Postgres stays on Supabase; Qdrant is your cloud
+# cluster unless you enable the optional local one:
+#     set QDRANT_URL=http://qdrant:6333 (and QDRANT_API_KEY empty) in backend/.env, then
+#     docker compose --profile local-qdrant up --build
+# Scale ingestion:   docker compose up -d --scale worker=3
+#
+# Vertex AI: put the service-account key at <project root>/secrets/gcp-service-account.json
+# (outside backend/ and frontend/). It is mounted read-only into api and worker.
+name: aegisrag
+
+x-backend: &backend
+  build:
+    context: ..
+    dockerfile: docker/backend.Dockerfile
+    args:
+      SPACY_MODEL: ${SPACY_MODEL:-en_core_web_lg}
+  image: aegisrag-backend:local
+  env_file:
+    - ../backend/.env
+  environment:
+    REDIS_URL: redis://redis:6379/0
+    UPLOAD_DIR: /data/uploads
+    TRUST_PROXY: "true"            # the API is only reachable through the frontend container
+    SPACY_MODEL: ${SPACY_MODEL:-en_core_web_lg}
+    # Overrides any (Windows-style) value in backend/.env; this is the path INSIDE the container.
+    VERTEX_CREDENTIALS_FILE: /run/secrets/gcp-service-account.json
+  restart: unless-stopped
+
+x-vertex-key: &vertex-key
+  ../secrets/gcp-service-account.json:/run/secrets/gcp-service-account.json:ro
+
+services:
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  qdrant:
+    profiles: ["local-qdrant"]
+    image: qdrant/qdrant:latest
+    volumes:
+      - qdrant_data:/qdrant/storage
+    ports:
+      - "127.0.0.1:6333:6333"
+    restart: unless-stopped
+
+  migrate:                         # applies database migrations once, then exits
+    <<: *backend
+    command: ["alembic", "upgrade", "head"]
+    restart: "no"
+
+  api:
+    <<: *backend
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads:/data/uploads
+      - *vertex-key
+    ports:
+      - "127.0.0.1:8000:8000"      # for debugging; remove in production (the frontend reaches it internally)
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 240s           # the API loads five models at startup
+
+  worker:                          # document ingestion (parsing, PII tagging, embedding)
+    <<: *backend
+    command: ["arq", "app.ingestion.worker.WorkerSettings"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    volumes:
+      - uploads:/data/uploads
+      - *vertex-key
+
+  frontend:
+    build:
+      context: ..
+      dockerfile: docker/frontend.Dockerfile
+    image: aegisrag-frontend:local
+    environment:
+      API_URL: http://api:8000
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}     # set true when served over HTTPS
+      HOSTNAME: "0.0.0.0"          # listen on every interface (incl. loopback for the health check)
+      PORT: "3000"
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    healthcheck:
+      # 127.0.0.1, not localhost: in Alpine "localhost" can resolve to IPv6 (::1) while Next listens on IPv4 only
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  qdrant_data:
+  uploads:

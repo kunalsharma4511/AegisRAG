@@ -1,0 +1,15 @@
+# Production override: run the images CI built (GHCR) instead of building on the server.
+#   TAG=sha-1a2b3c4 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --no-build
+# docker/.env on the server must define GHCR_OWNER (lower-case GitHub user or organisation),
+# COOKIE_SECURE=true (once HTTPS is in front) and SPACY_MODEL if you changed it.
+x-backend-image: &backend-image
+  image: ghcr.io/${GHCR_OWNER:?set GHCR_OWNER in docker/.env}/aegisrag-backend:${TAG:-latest}
+  pull_policy: always
+
+services:
+  migrate: *backend-image
+  api: *backend-image
+  worker: *backend-image
+  frontend:
+    image: ghcr.io/${GHCR_OWNER:?set GHCR_OWNER in docker/.env}/aegisrag-frontend:${TAG:-latest}
+    pull_policy: always
