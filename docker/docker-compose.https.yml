@@ -1,0 +1,25 @@
+# Adds automatic HTTPS in front of the frontend. Used by dc.sh / deploy.sh when DOMAIN is set in docker/.env.
+# Needs: a DNS A record for DOMAIN pointing at this server, and ports 80 and 443 reachable.
+# (`!reset` needs Docker Compose 2.24 or newer.)
+services:
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?set DOMAIN in docker/.env}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      frontend:
+        condition: service_healthy
+  frontend:
+    ports: !reset []                 # no longer published: only Caddy reaches it
+
+volumes:
+  caddy_data:
+  caddy_config:

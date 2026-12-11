@@ -43,6 +43,8 @@ LLM access and a running stack, so a person should run them before a release.
 
 ## Deploying to a server
 
+The full step-by-step guide is [DEPLOY.md](DEPLOY.md). The short version:
+
 The server needs Docker with the Compose plugin and a clone of the repository.
 
 1. Clone the repository to a folder such as `/opt/aegisrag` and create `backend/.env` there (real values, never in git).

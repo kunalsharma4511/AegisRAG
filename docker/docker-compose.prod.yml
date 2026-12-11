@@ -13,3 +13,5 @@ services:
   frontend:
     image: ghcr.io/${GHCR_OWNER:?set GHCR_OWNER in docker/.env}/aegisrag-frontend:${TAG:-latest}
     pull_policy: always
+    ports: !override
+      - "127.0.0.1:3000:3000"        # never publish the app on every interface; HTTPS (Caddy) or an SSH tunnel reaches it
