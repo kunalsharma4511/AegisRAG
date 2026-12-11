@@ -1,0 +1,44 @@
+name: Deploy
+
+# Manual on purpose: pick a branch, tag or commit SHA to deploy. The VM checks it out and rebuilds.
+# Roll back by running it again with an earlier commit SHA.
+# Needs the repository secrets DEPLOY_HOST, DEPLOY_USER, DEPLOY_APP_DIR, DEPLOY_SSH_KEY, DEPLOY_KNOWN_HOSTS.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch, tag or commit SHA to deploy"
+        required: true
+        default: main
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production        # add "required reviewers" to this environment in the repository settings
+    timeout-minutes: 30            # the first build on the VM is slow; later ones reuse the Docker cache
+    steps:
+      - name: Deploy over SSH
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          APP_DIR: ${{ secrets.DEPLOY_APP_DIR }}   # the repo root on the VM, e.g. /home/kunalsharmaa2004/AegisRAG
+          REF: ${{ inputs.ref }}
+        run: |
+          [[ "$REF" =~ ^[A-Za-z0-9._/-]+$ ]] || { echo "invalid ref"; exit 1; }
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy && chmod 600 ~/.ssh/id_deploy
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          ssh -i ~/.ssh/id_deploy -o StrictHostKeyChecking=yes "$DEPLOY_USER@$HOST" bash -s -- "$APP_DIR" "$REF" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          git fetch --tags --prune origin
+          if git rev-parse --verify --quiet "origin/$2" >/dev/null; then target="origin/$2"; else target="$2"; fi
+          git checkout --detach "$target"
+          cd docker
+          bash deploy.sh
+          REMOTE
