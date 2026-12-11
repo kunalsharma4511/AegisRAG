@@ -102,7 +102,7 @@ services:
       api:
         condition: service_healthy
     ports:
-      - "3000:3000"
+      - "127.0.0.1:3000:3000"
     healthcheck:
       # 127.0.0.1, not localhost: in Alpine "localhost" can resolve to IPv6 (::1) while Next listens on IPv4 only
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
